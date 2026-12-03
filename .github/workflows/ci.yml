@@ -1,7 +1,7 @@
 # Continuous Integration for CommunityComplaints.
 # Runs on every push and pull request:
-#   build -> unit tests -> integration tests (real SQL Server)  -> coverage report
-#                       -> UI tests (Selenium + headless Chrome) ->
+#   build -> unit tests -> integration tests (real SQL Server)  -> coverage report (fails below the minimum)
+#                       -> UI tests (Selenium + headless Chrome) -> test report (failed tests shown on the PR)
 name: CI
 
 on:
@@ -219,15 +219,55 @@ jobs:
         with:
           reports: 'coverage/**/*.cobertura.xml'
           targetdir: coverage-report
-          reporttypes: 'HtmlInline;MarkdownSummaryGithub'
+          reporttypes: 'HtmlInline;MarkdownSummaryGithub;JsonSummary'
           assemblyfilters: '+CommunityComplaints'              # only the app, not the test projects
           classfilters: '-CommunityComplaints.Migrations.*;-AspNetCoreGeneratedDocument.*'  # generated code
 
       - name: Show the coverage summary on the run's summary page
         run: cat coverage-report/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
 
+      # Quality gate: the run turns red if the app's line coverage drops below this number.
+      # Measured at 40.3% when the gate was added; raise MIN_LINE_COVERAGE as tests are added.
+      - name: Fail if line coverage is below the minimum
+        env:
+          MIN_LINE_COVERAGE: 38
+        run: |
+          coverage=$(jq '.summary.linecoverage' coverage-report/Summary.json)
+          echo "Line coverage: ${coverage}% (minimum ${MIN_LINE_COVERAGE}%)"
+          if awk -v c="$coverage" -v m="$MIN_LINE_COVERAGE" 'BEGIN { exit !(c < m) }'; then
+            echo "::error title=Coverage too low::Line coverage ${coverage}% is below the minimum of ${MIN_LINE_COVERAGE}%"
+            exit 1
+          fi
+
       - name: Keep the HTML coverage report as a downloadable artifact
         uses: actions/upload-artifact@v7
         with:
           name: coverage-report
           path: coverage-report/
+
+  test-report:
+    name: Test report
+    needs: [unit-tests, integration-tests, ui-tests]
+    if: ${{ !cancelled() }}     # the report matters most when a test job failed
+    runs-on: ubuntu-latest
+    permissions:                # least privilege: only this job may write a check to the PR
+      contents: read
+      actions: read
+      checks: write
+    steps:
+      - name: Download the results of all three test jobs
+        uses: actions/download-artifact@v8
+        with:
+          pattern: '*-test-results'
+          path: test-results
+
+      # Reads the .trx files and adds a "Test results" check to the commit and PR: every failed
+      # test with its message and stack trace, shown as annotations, so nobody has to open the logs.
+      - name: Publish the test results on the pull request
+        uses: dorny/test-reporter@d1b5dff021aa968b288b02285a8bf47471c5928a  # v3.2.0, pinned to its exact commit
+        with:
+          name: Test results
+          path: 'test-results/**/*.trx'
+          reporter: dotnet-trx
+          list-tests: failed
+          fail-on-error: true
