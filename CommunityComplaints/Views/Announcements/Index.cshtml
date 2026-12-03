@@ -12,7 +12,7 @@
         <div class="cc-page-title">Announcements</div>
         <div class="cc-page-sub">@Model.Count() announcement(s)</div>
     </div>
-    @if (roleId == 1)
+    @if (roleId == RoleIds.Staff)
     {
         <a class="cc-btn-primary" asp-action="Create">+ New announcement</a>
     }
@@ -69,7 +69,7 @@ else
                     <div style="display:flex;gap:8px;align-items:center;">
 
                         @* RESIDENT actions *@
-                        @if (roleId == 2)
+                        @if (roleId == RoleIds.Resident)
                         {
                             @if (readList.Contains(item.AnnouncementId))
                             {
@@ -84,7 +84,7 @@ else
                         }
 
                         @* STAFF actions *@
-                        @if (roleId == 1)
+                        @if (roleId == RoleIds.Staff)
                         {
                             <span style="font-size:13px;color:var(--muted);">
                                 @(readCounts.ContainsKey(item.AnnouncementId) ? readCounts[item.AnnouncementId] : 0) read(s)

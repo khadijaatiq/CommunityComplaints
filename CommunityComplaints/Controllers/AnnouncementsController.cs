@@ -27,7 +27,7 @@ namespace CommunityComplaints.Controllers
                 .OrderByDescending(a => a.CreatedAt)
                 .ToListAsync();
 
-            if (roleId == 1)
+            if (roleId == RoleIds.Staff)
             {
                 var readCounts = await _context.AnnouncementReads
                     .GroupBy(r => r.AnnouncementId)
@@ -38,7 +38,7 @@ namespace CommunityComplaints.Controllers
                 return View(announcements);
             }
 
-            if (roleId == 2)
+            if (roleId == RoleIds.Resident)
             {
                 var readIds = await _context.AnnouncementReads
                     .Where(r => r.UserId == userId)
@@ -56,7 +56,7 @@ namespace CommunityComplaints.Controllers
         public IActionResult Create()
         {
             int? roleId = HttpContext.Session.GetInt32("RoleId");
-            if (roleId != 1)
+            if (roleId != RoleIds.Staff)
                 return RedirectToAction("Login", "Account");
 
             return View();
@@ -69,7 +69,7 @@ namespace CommunityComplaints.Controllers
             int? roleId = HttpContext.Session.GetInt32("RoleId");
             int? userId = HttpContext.Session.GetInt32("UserId");
 
-            if (roleId != 1 || userId == null)
+            if (roleId != RoleIds.Staff || userId == null)
                 return RedirectToAction("Login", "Account");
 
             // Validate title
@@ -143,7 +143,7 @@ namespace CommunityComplaints.Controllers
         public async Task<IActionResult> Deactivate(int id)
         {
             int? roleId = HttpContext.Session.GetInt32("RoleId");
-            if (roleId != 1) return Unauthorized();
+            if (roleId != RoleIds.Staff) return Unauthorized();
 
             var ann = await _context.Announcements.FirstOrDefaultAsync(x => x.AnnouncementId == id);
             if (ann == null) return NotFound();
@@ -168,7 +168,7 @@ namespace CommunityComplaints.Controllers
         public async Task<IActionResult> Edit(int id)
         {
             int? roleId = HttpContext.Session.GetInt32("RoleId");
-            if (roleId != 1)
+            if (roleId != RoleIds.Staff)
                 return RedirectToAction("Login", "Account");
 
             var ann = await _context.Announcements.FindAsync(id);
@@ -182,7 +182,7 @@ namespace CommunityComplaints.Controllers
         public async Task<IActionResult> Edit(Announcement model)
         {
             int? roleId = HttpContext.Session.GetInt32("RoleId");
-            if (roleId != 1)
+            if (roleId != RoleIds.Staff)
                 return RedirectToAction("Login", "Account");
 
             if (string.IsNullOrWhiteSpace(model.Title) || model.Title.Trim().Length < 5)

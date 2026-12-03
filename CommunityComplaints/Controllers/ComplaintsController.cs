@@ -2,26 +2,21 @@
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.EntityFrameworkCore;
 using CommunityComplaints.Models;
+using CommunityComplaints.Services;
 
 namespace CommunityComplaints.Controllers
 {
     public class ComplaintsController : Controller
     {
+        // Reads for the views stay here for now; every change to a complaint goes through
+        // IComplaintService, which holds the business rules (see Services/ComplaintRules.cs).
         private readonly AppDbContext _context;
+        private readonly IComplaintService _complaints;
 
-        private static readonly List<string> ValidStatuses = new() { "Open", "InProgress", "Resolved", "Cancelled" };
-        private static readonly List<string> ValidUrgencies = new() { "Low", "Medium", "High", "Critical" };
-        private static readonly List<string> ValidCategories = new()
-        {
-            "Plumbing","Electrical","Carpentry","HVAC",
-            "Lock Issue","Gate Problem","Patrol Request",
-            "Trash Collection","Pest Control","Recycling",
-            "Water Supply","Electricity Outage","Gas Leak"
-        };
-
-        public ComplaintsController(AppDbContext context)
+        public ComplaintsController(AppDbContext context, IComplaintService complaints)
         {
             _context = context;
+            _complaints = complaints;
         }
 
         // ================= RESIDENT: MY COMPLAINTS =================
@@ -51,26 +46,26 @@ namespace CommunityComplaints.Controllers
             int? roleId = HttpContext.Session.GetInt32("RoleId");
             // FIX 4: unauthenticated → Login; authenticated but wrong role → Forbid (403)
             if (roleId == null) return RedirectToAction("Login", "Account");
-            if (roleId != 1) return Forbid();
+            if (roleId != RoleIds.Staff) return Forbid();
 
             var query = _context.Complaints
                 .Include(c => c.Department)
                 .Include(c => c.Resident)
                 .AsQueryable();
 
-            if (!string.IsNullOrEmpty(status) && ValidStatuses.Contains(status))
+            if (!string.IsNullOrEmpty(status) && ComplaintRules.IsValidStatus(status))
                 query = query.Where(c => c.Status == status);
-            if (!string.IsNullOrEmpty(urgency) && ValidUrgencies.Contains(urgency))
+            if (!string.IsNullOrEmpty(urgency) && ComplaintRules.IsValidUrgency(urgency))
                 query = query.Where(c => c.Urgency == urgency);
-            if (!string.IsNullOrEmpty(category) && ValidCategories.Contains(category))
+            if (!string.IsNullOrEmpty(category) && ComplaintRules.IsValidCategory(category))
                 query = query.Where(c => c.Category == category);
             if (departmentId.HasValue && departmentId > 0)
                 query = query.Where(c => c.DepartmentId == departmentId);
 
             ViewBag.Departments = new SelectList(_context.Departments, "DepartmentId", "Name");
-            ViewBag.ValidStatuses = ValidStatuses;
-            ViewBag.ValidUrgencies = ValidUrgencies;
-            ViewBag.ValidCategories = ValidCategories;
+            ViewBag.ValidStatuses = ComplaintRules.Statuses.ToList();
+            ViewBag.ValidUrgencies = ComplaintRules.Urgencies.ToList();
+            ViewBag.ValidCategories = ComplaintRules.Categories.ToList();
             ViewBag.SelectedStatus = status;
             ViewBag.SelectedUrgency = urgency;
             ViewBag.SelectedCategory = category;
@@ -83,11 +78,11 @@ namespace CommunityComplaints.Controllers
         public IActionResult Create()
         {
             int? roleId = HttpContext.Session.GetInt32("RoleId");
-            if (roleId != 2) return RedirectToAction("Login", "Account");
+            if (roleId != RoleIds.Resident) return RedirectToAction("Login", "Account");
 
             ViewBag.DepartmentId = new SelectList(_context.Departments, "DepartmentId", "Name");
-            ViewBag.Categories = ValidCategories;
-            ViewBag.Urgencies = ValidUrgencies;
+            ViewBag.Categories = ComplaintRules.Categories.ToList();
+            ViewBag.Urgencies = ComplaintRules.Urgencies.ToList();
             return View();
         }
 
@@ -99,7 +94,7 @@ namespace CommunityComplaints.Controllers
             int? roleId = HttpContext.Session.GetInt32("RoleId");
 
             if (userId == null) return RedirectToAction("Login", "Account");
-            if (roleId != 2) return Forbid();
+            if (roleId != RoleIds.Resident) return Forbid();
 
             ModelState.Remove(nameof(complaint.Resident));
             ModelState.Remove(nameof(complaint.Department));
@@ -108,44 +103,19 @@ namespace CommunityComplaints.Controllers
             ModelState.Remove(nameof(complaint.ResolvedAt));
             ModelState.Remove(nameof(complaint.Status));
 
-            // Validate title length
-            if (string.IsNullOrWhiteSpace(complaint.Title) || complaint.Title.Trim().Length < 5)
-                ModelState.AddModelError("Title", "Title must be at least 5 characters");
-
-            // Validate description length
-            if (string.IsNullOrWhiteSpace(complaint.Description) || complaint.Description.Trim().Length < 20)
-                ModelState.AddModelError("Description", "Description must be at least 20 characters");
-
-            // FIX 9: Also enforce max length in the custom validation path
-            // (the [StringLength(1000)] model annotation covers EF but not this path)
-            if (!string.IsNullOrWhiteSpace(complaint.Description) && complaint.Description.Trim().Length > 1000)
-                ModelState.AddModelError("Description", "Description cannot exceed 1000 characters");
-
-            // Validate category is from allowed list
-            if (string.IsNullOrWhiteSpace(complaint.Category) || !ValidCategories.Contains(complaint.Category))
-                ModelState.AddModelError("Category", "Please select a valid category");
-
-            // Validate urgency is from allowed list
-            if (string.IsNullOrWhiteSpace(complaint.Urgency) || !ValidUrgencies.Contains(complaint.Urgency))
-                ModelState.AddModelError("Urgency", "Please select a valid urgency level");
+            // Business validation lives in ComplaintRules; show its messages next to the right fields.
+            foreach (var error in ComplaintRules.ValidateNewComplaint(complaint.Title, complaint.Description, complaint.Category, complaint.Urgency))
+                ModelState.AddModelError(error.Field, error.Message);
 
             if (!ModelState.IsValid)
             {
                 ViewBag.DepartmentId = new SelectList(_context.Departments, "DepartmentId", "Name");
-                ViewBag.Categories = ValidCategories;
-                ViewBag.Urgencies = ValidUrgencies;
+                ViewBag.Categories = ComplaintRules.Categories.ToList();
+                ViewBag.Urgencies = ComplaintRules.Urgencies.ToList();
                 return View(complaint);
             }
 
-            complaint.ResidentId = userId.Value;
-            complaint.Status = "Open";
-            complaint.Title = complaint.Title.Trim();
-            complaint.Description = complaint.Description.Trim();
-            complaint.CreatedAt = DateTime.Now;
-            complaint.UpdatedAt = DateTime.Now;
-
-            _context.Add(complaint);
-            await _context.SaveChangesAsync();
+            await _complaints.CreateAsync(complaint, userId.Value);
 
             TempData["Success"] = "Complaint submitted successfully!";
             return RedirectToAction(nameof(MyComplaints));
@@ -170,7 +140,7 @@ namespace CommunityComplaints.Controllers
             if (complaint == null) return NotFound();
 
             // Residents can only view their own complaints
-            if (roleId == 2 && complaint.ResidentId != userId)
+            if (roleId == RoleIds.Resident && complaint.ResidentId != userId)
                 return Forbid();
 
             return View(complaint);
@@ -181,7 +151,7 @@ namespace CommunityComplaints.Controllers
         {
             int? roleId = HttpContext.Session.GetInt32("RoleId");
             if (roleId == null) return RedirectToAction("Login", "Account");
-            if (roleId != 1) return Forbid();
+            if (roleId != RoleIds.Staff) return Forbid();
 
             var complaint = await _context.Complaints
                 .Include(c => c.Department)
@@ -203,8 +173,8 @@ namespace CommunityComplaints.Controllers
                 "UserId", "FullName"
             );
             ViewBag.Departments = new SelectList(_context.Departments, "DepartmentId", "Name", complaint.DepartmentId);
-            ViewBag.ValidStatuses = ValidStatuses;
-            ViewBag.ValidUrgencies = ValidUrgencies;
+            ViewBag.ValidStatuses = ComplaintRules.Statuses.ToList();
+            ViewBag.ValidUrgencies = ComplaintRules.Urgencies.ToList();
 
             return View(complaint);
         }
@@ -216,31 +186,10 @@ namespace CommunityComplaints.Controllers
         {
             int? roleId = HttpContext.Session.GetInt32("RoleId");
             if (roleId == null) return RedirectToAction("Login", "Account");
-            if (roleId != 1) return Forbid();
+            if (roleId != RoleIds.Staff) return Forbid();
 
-            if (!ValidStatuses.Contains(status))
-            {
-                TempData["Error"] = "Invalid status value";
-                return RedirectToAction(nameof(Manage), new { id });
-            }
-
-            var complaint = await _context.Complaints.FindAsync(id);
-            if (complaint == null) return NotFound();
-
-            // Cannot change status of already cancelled complaint
-            if (complaint.Status == "Cancelled")
-            {
-                TempData["Error"] = "Cannot update a cancelled complaint";
-                return RedirectToAction(nameof(Manage), new { id });
-            }
-
-            complaint.Status = status;
-            complaint.UpdatedAt = DateTime.Now;
-            if (status == "Resolved") complaint.ResolvedAt = DateTime.Now;
-
-            await _context.SaveChangesAsync();
-            TempData["Success"] = "Status updated successfully";
-            return RedirectToAction(nameof(Manage), new { id });
+            var result = await _complaints.UpdateStatusAsync(id, status);
+            return ToActionResult(result, "Status updated successfully", RedirectToAction(nameof(Manage), new { id }));
         }
 
         // ================= STAFF: UPDATE URGENCY =================
@@ -250,23 +199,10 @@ namespace CommunityComplaints.Controllers
         {
             int? roleId = HttpContext.Session.GetInt32("RoleId");
             if (roleId == null) return RedirectToAction("Login", "Account");
-            if (roleId != 1) return Forbid();
+            if (roleId != RoleIds.Staff) return Forbid();
 
-            if (!ValidUrgencies.Contains(urgency))
-            {
-                TempData["Error"] = "Invalid urgency value";
-                return RedirectToAction(nameof(Manage), new { id });
-            }
-
-            var complaint = await _context.Complaints.FindAsync(id);
-            if (complaint == null) return NotFound();
-
-            complaint.Urgency = urgency;
-            complaint.UpdatedAt = DateTime.Now;
-
-            await _context.SaveChangesAsync();
-            TempData["Success"] = "Urgency updated successfully";
-            return RedirectToAction(nameof(Manage), new { id });
+            var result = await _complaints.UpdateUrgencyAsync(id, urgency);
+            return ToActionResult(result, "Urgency updated successfully", RedirectToAction(nameof(Manage), new { id }));
         }
 
         // ================= STAFF: UPDATE DEPARTMENT =================
@@ -276,28 +212,10 @@ namespace CommunityComplaints.Controllers
         {
             int? roleId = HttpContext.Session.GetInt32("RoleId");
             if (roleId == null) return RedirectToAction("Login", "Account");
-            if (roleId != 1) return Forbid();
+            if (roleId != RoleIds.Staff) return Forbid();
 
-            var complaint = await _context.Complaints.FindAsync(id);
-            if (complaint == null) return NotFound();
-
-            // Validate department exists if provided
-            if (departmentId.HasValue)
-            {
-                bool deptExists = await _context.Departments.AnyAsync(d => d.DepartmentId == departmentId);
-                if (!deptExists)
-                {
-                    TempData["Error"] = "Selected department does not exist";
-                    return RedirectToAction(nameof(Manage), new { id });
-                }
-            }
-
-            complaint.DepartmentId = departmentId;
-            complaint.UpdatedAt = DateTime.Now;
-
-            await _context.SaveChangesAsync();
-            TempData["Success"] = "Department updated successfully";
-            return RedirectToAction(nameof(Manage), new { id });
+            var result = await _complaints.UpdateDepartmentAsync(id, departmentId);
+            return ToActionResult(result, "Department updated successfully", RedirectToAction(nameof(Manage), new { id }));
         }
 
         // ================= ADD COMMENT =================
@@ -310,49 +228,13 @@ namespace CommunityComplaints.Controllers
 
             if (userId == null) return RedirectToAction("Login", "Account");
 
-            if (string.IsNullOrWhiteSpace(message))
-            {
-                TempData["Error"] = "Comment cannot be empty";
-                return roleId == 1
-                    ? RedirectToAction(nameof(Manage), new { id = complaintId })
-                    : RedirectToAction(nameof(Details), new { id = complaintId });
-            }
+            var result = await _complaints.AddCommentAsync(complaintId, userId.Value, roleId, message, markInternal: isInternal == "true");
 
-            if (message.Trim().Length > 1000)
-            {
-                TempData["Error"] = "Comment cannot exceed 1000 characters";
-                return roleId == 1
-                    ? RedirectToAction(nameof(Manage), new { id = complaintId })
-                    : RedirectToAction(nameof(Details), new { id = complaintId });
-            }
-
-            var complaint = await _context.Complaints.FindAsync(complaintId);
-            if (complaint == null) return NotFound();
-
-            if (roleId == 2 && complaint.ResidentId != userId)
-                return Forbid();
-
-            // Parse isInternal — only staff can mark as internal
-            bool isInternalBool = roleId == 1 && isInternal == "true";
-
-            var comment = new Comment
-            {
-                ComplaintId = complaintId,
-                UserId = userId.Value,
-                Message = message.Trim(),
-                IsInternal = isInternalBool,
-                CreatedAt = DateTime.Now
-            };
-
-            _context.Comments.Add(comment);
-            await _context.SaveChangesAsync();
-
-            TempData["Success"] = "Comment added";
-
-            if (roleId == 1)
-                return RedirectToAction(nameof(Manage), new { id = complaintId });
-            else
-                return RedirectToAction(nameof(Details), new { id = complaintId });
+            // Staff go back to the Manage page, residents to the Details page.
+            IActionResult back = roleId == RoleIds.Staff
+                ? RedirectToAction(nameof(Manage), new { id = complaintId })
+                : RedirectToAction(nameof(Details), new { id = complaintId });
+            return ToActionResult(result, "Comment added", back);
         }
 
         // ================= STAFF: ASSIGN STAFF =================
@@ -362,51 +244,10 @@ namespace CommunityComplaints.Controllers
         {
             int? assignedBy = HttpContext.Session.GetInt32("UserId");
             int? roleId = HttpContext.Session.GetInt32("RoleId");
-            if (roleId != 1 || assignedBy == null) return RedirectToAction("Login", "Account");
+            if (roleId != RoleIds.Staff || assignedBy == null) return RedirectToAction("Login", "Account");
 
-            // Validate staff user exists and is active
-            var staffUser = await _context.Users.FindAsync(staffId);
-            if (staffUser == null || !staffUser.IsActive)
-            {
-                TempData["Error"] = "Selected staff member is not valid";
-                return RedirectToAction(nameof(Manage), new { id = complaintId });
-            }
-
-            // Validate complaint exists
-            var complaint = await _context.Complaints.FindAsync(complaintId);
-            if (complaint == null) return NotFound();
-
-            // Cannot assign resolved or cancelled complaints
-            if (complaint.Status == "Resolved" || complaint.Status == "Cancelled")
-            {
-                TempData["Error"] = "Cannot assign staff to a resolved or cancelled complaint";
-                return RedirectToAction(nameof(Manage), new { id = complaintId });
-            }
-
-            // Deactivate old assignments
-            var existing = await _context.Assignments
-                .Where(a => a.ComplaintId == complaintId && a.IsActive)
-                .ToListAsync();
-            foreach (var a in existing) a.IsActive = false;
-
-            _context.Assignments.Add(new Assignment
-            {
-                ComplaintId = complaintId,
-                StaffId = staffId,
-                AssignedBy = assignedBy.Value,
-                IsActive = true,
-                AssignedAt = DateTime.Now
-            });
-
-            if (complaint.Status == "Open")
-            {
-                complaint.Status = "InProgress";
-                complaint.UpdatedAt = DateTime.Now;
-            }
-
-            await _context.SaveChangesAsync();
-            TempData["Success"] = "Staff assigned successfully";
-            return RedirectToAction(nameof(Manage), new { id = complaintId });
+            var result = await _complaints.AssignStaffAsync(complaintId, staffId, assignedBy.Value);
+            return ToActionResult(result, "Staff assigned successfully", RedirectToAction(nameof(Manage), new { id = complaintId }));
         }
 
         // ================= CANCEL (RESIDENT ONLY) =================
@@ -417,26 +258,26 @@ namespace CommunityComplaints.Controllers
             int? userId = HttpContext.Session.GetInt32("UserId");
             if (userId == null) return RedirectToAction("Login", "Account");
 
-            var complaint = await _context.Complaints.FindAsync(id);
-            if (complaint == null) return NotFound();
+            var result = await _complaints.CancelAsync(id, userId.Value);
+            return ToActionResult(result, "Complaint cancelled", RedirectToAction(nameof(MyComplaints)));
+        }
 
-            // Only owner can cancel
-            if (complaint.ResidentId != userId)
-                return Forbid();
-
-            // Can only cancel Open complaints
-            if (complaint.Status != "Open")
+        // Turns a service result into the HTTP response: a message plus redirect, 404 or 403.
+        private IActionResult ToActionResult(OperationResult result, string successMessage, IActionResult redirect)
+        {
+            switch (result.Status)
             {
-                TempData["Error"] = "Only open complaints can be cancelled";
-                return RedirectToAction(nameof(MyComplaints));
+                case OperationStatus.NotFound:
+                    return NotFound();
+                case OperationStatus.Forbidden:
+                    return Forbid();
+                case OperationStatus.Invalid:
+                    TempData["Error"] = result.Error;
+                    return redirect;
+                default:
+                    TempData["Success"] = successMessage;
+                    return redirect;
             }
-
-            complaint.Status = "Cancelled";
-            complaint.UpdatedAt = DateTime.Now;
-            await _context.SaveChangesAsync();
-
-            TempData["Success"] = "Complaint cancelled";
-            return RedirectToAction(nameof(MyComplaints));
         }
     }
 }
