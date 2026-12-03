@@ -265,6 +265,12 @@ jobs:
           pattern: '*-test-results'
           path: test-results
 
+      # xUnit v3 marks tests that only run on request (the 3 known-bug tests, [Fact(Explicit = true)])
+      # as "NotRunnable" in the .trx file. The reporter would count that as a failure, so mark them
+      # with the standard "NotExecuted" outcome, which it shows as skipped.
+      - name: Show tests that only run on request as skipped
+        run: find test-results -name '*.trx' -exec sed -i 's/outcome="NotRunnable"/outcome="NotExecuted"/g' {} +
+
       # Reads the .trx files and adds a "Test results" check to the commit and PR: every failed
       # test with its message and stack trace, shown as annotations, so nobody has to open the logs.
       - name: Publish the test results on the pull request
