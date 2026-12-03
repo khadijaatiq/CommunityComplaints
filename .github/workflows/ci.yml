@@ -1,7 +1,7 @@
 # Continuous Integration for CommunityComplaints.
-# Runs on every push and pull request: build, then unit tests, then integration tests
-# against a real SQL Server, then one coverage report for both test suites.
-# Later phases add UI tests to this same file.
+# Runs on every push and pull request:
+#   build -> unit tests -> integration tests (real SQL Server)  -> coverage report
+#                       -> UI tests (Selenium + headless Chrome) ->
 name: CI
 
 on:
@@ -137,9 +137,59 @@ jobs:
           name: integration-test-results
           path: TestResults/
 
+  ui-tests:
+    name: UI tests (Selenium, Chrome)
+    needs: unit-tests           # runs at the same time as the integration tests
+    runs-on: ubuntu-latest      # already has Google Chrome and Docker installed
+    timeout-minutes: 20
+    env:
+      UI_SCREENSHOTS_DIR: ${{ github.workspace }}/TestResults/screenshots   # failed tests save a picture here
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7
+
+      - name: Install the .NET SDK from global.json
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: '**/packages.lock.json'
+
+      - name: Restore packages
+        run: dotnet restore --locked-mode
+
+      - name: Pull the SQL Server image used by Testcontainers
+        run: docker pull mcr.microsoft.com/mssql/server:2022-latest
+
+      # Selenium Manager (built into Selenium) finds the installed Chrome and downloads the matching ChromeDriver.
+      - name: Run UI tests with coverage
+        run: >
+          dotnet test
+          --project tests/CommunityComplaints.UITests
+          --configuration Release
+          --no-restore
+          --results-directory TestResults
+          --report-xunit-trx --report-xunit-trx-filename ui-tests.trx
+          --report-xunit-markdown --report-xunit-markdown-filename ui-tests.md
+          --coverage --coverage-output-format cobertura --coverage-output ui-coverage.cobertura.xml
+
+      - name: Show the test results on the run's summary page
+        if: always()
+        run: |
+          if [ -f TestResults/ui-tests.md ]; then
+            cat TestResults/ui-tests.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Keep the test results, coverage and failure screenshots as a downloadable artifact
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ui-test-results
+          path: TestResults/
+
   coverage-report:
     name: Coverage report
-    needs: [unit-tests, integration-tests]
+    needs: [unit-tests, integration-tests, ui-tests]
     if: ${{ !cancelled() }}     # also report coverage when a test job failed, so you can see what ran
     runs-on: ubuntu-latest
     steps:
@@ -156,10 +206,16 @@ jobs:
           name: integration-test-results
           path: coverage/integration
 
-      # ReportGenerator merges both coverage files into one report: a browsable HTML site
+      - name: Download the UI test results
+        uses: actions/download-artifact@v8
+        with:
+          name: ui-test-results
+          path: coverage/ui
+
+      # ReportGenerator merges the three coverage files into one report: a browsable HTML site
       # and a Markdown summary for the run's page.
       - name: Build the combined coverage report
-                uses: danielpalme/ReportGenerator-GitHub-Action@70c37c4d588cff5bf9cf190830c6f01dfcfb884b  # v5.6.1, pinned to its exact commit
+        uses: danielpalme/ReportGenerator-GitHub-Action@70c37c4d588cff5bf9cf190830c6f01dfcfb884b  # v5.6.1, pinned to its exact commit
         with:
           reports: 'coverage/**/*.cobertura.xml'
           targetdir: coverage-report
