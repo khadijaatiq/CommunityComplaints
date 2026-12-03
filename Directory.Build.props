@@ -1,0 +1,11 @@
+<Project>
+  <!-- Settings shared by every project in the repository (the app and, later, the test projects). -->
+  <PropertyGroup>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- A warning is a bug waiting to happen: the build (and so the CI pipeline) fails on any warning. -->
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- packages.lock.json records exact package versions so CI restores exactly what was tested locally. -->
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  </PropertyGroup>
+</Project>
