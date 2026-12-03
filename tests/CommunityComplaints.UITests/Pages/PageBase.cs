@@ -52,6 +52,12 @@ public abstract class PageBase(IWebDriver browser, Uri baseUrl)
         {
             return true;
         }
+        catch (UnknownErrorException ex) when (ex.Message.Contains("does not belong to the document", StringComparison.Ordinal))
+        {
+            // Chrome sometimes reports a node from the previous page this way
+            // instead of as a stale element while the next page is loading.
+            return true;
+        }
     }
 
     protected void Type(By field, string text)
