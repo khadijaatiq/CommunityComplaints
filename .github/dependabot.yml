@@ -1,0 +1,24 @@
+# Dependabot checks every Monday for newer versions of the app's NuGet packages and of the
+# GitHub Actions in ci.yml, and opens a pull request for each update. CI then tests the update
+# like any other change, so it can only be merged if every test still passes.
+version: 2
+updates:
+  - package-ecosystem: nuget
+    directory: /                  # finds Directory.Packages.props and every project below it
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      # Packages that ship together get one pull request instead of one each.
+      aspnetcore-and-efcore:
+        patterns: ['Microsoft.AspNetCore.*', 'Microsoft.EntityFrameworkCore*', 'Microsoft.Extensions.*']
+      test-tools:
+        patterns: ['xunit*', 'Shouldly', 'NSubstitute*', 'Testcontainers*', 'Respawn', 'Selenium.*', 'Microsoft.Testing.*', 'Microsoft.NET.Test.Sdk']
+
+  - package-ecosystem: github-actions
+    directory: /                  # the actions used in .github/workflows
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
