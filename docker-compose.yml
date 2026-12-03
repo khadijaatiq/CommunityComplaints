@@ -1,11 +1,16 @@
-# Optional: a SQL Server you can run on any OS (Windows, macOS, Linux) with Docker.
-# The tests and the CI pipeline use the same image, so this is the closest match to CI.
+# Runs the whole system with Docker: SQL Server plus the CommunityComplaints web app.
+# The same file is used on your PC and by the staging deploy in .github/workflows/cd.yml.
 #
-#   docker compose up -d
-#   then point the app at it (see docs/prepare-for-ci.md, "Running with Docker")
-#   and run: dotnet ef database update --project CommunityComplaints
+#   docker compose up -d          (first run builds the app image; later runs reuse it)
+#                                 (no nuget.org? first: set NUGET_PACKAGES_DIR=C:\path\to\nuget-offline-full)
+#   open https://localhost:8443   (accept the browser warning: the certificate is self-signed)
+#   docker compose down           (stop; add -v to also delete the database)
 #
-# The password below is for local development only. Never use it anywhere real.
+# To run an image that CD already published instead of building one:
+#   set APP_IMAGE=ghcr.io/maryammustafa05/community_complaints:<commit SHA>
+#   docker compose up -d --no-build
+#
+# The passwords below are for local development and throwaway staging only. Never use them anywhere real.
 services:
   sqlserver:
     image: mcr.microsoft.com/mssql/server:2022-latest
@@ -14,3 +19,50 @@ services:
       MSSQL_SA_PASSWORD: "Dev_Passw0rd!"
     ports:
       - "1433:1433"
+    healthcheck:                  # the app waits until SQL Server accepts logins
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' -b -o /dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+
+  # One-off helper: creates a self-signed HTTPS certificate for the app (once; it is kept in a volume).
+  https-cert:
+    image: mcr.microsoft.com/dotnet/sdk:10.0
+    command: >
+      sh -c "test -f /https/app.pfx ||
+             (dotnet dev-certs https --export-path /https/app.pfx --password dev-cert && chmod 644 /https/app.pfx)"
+    environment:
+      DOTNET_NOLOGO: "true"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+    volumes:
+      - https-cert:/https
+
+  app:
+    image: ${APP_IMAGE:-community-complaints:local}
+    build:
+      context: .
+      dockerfile: CommunityComplaints/Dockerfile
+      additional_contexts:
+        # A folder of .nupkg files for PCs that cannot reach nuget.org (see the Dockerfile).
+        # Unset, it points at a folder with no packages, and the build uses nuget.org.
+        packages: ${NUGET_PACKAGES_DIR:-./build}
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+      https-cert:
+        condition: service_completed_successfully
+    environment:
+      ConnectionStrings__DefaultConnection: "Server=sqlserver;Database=CommunityComplaintDB;User Id=sa;Password=Dev_Passw0rd!;TrustServerCertificate=True"
+      Database__MigrateOnStartup: "true"     # create or upgrade the database when the app starts
+      ASPNETCORE_HTTPS_PORTS: "8443"
+      ASPNETCORE_Kestrel__Certificates__Default__Path: /https/app.pfx
+      ASPNETCORE_Kestrel__Certificates__Default__Password: dev-cert
+    ports:
+      - "8080:8080"
+      - "8443:8443"
+    volumes:
+      - https-cert:/https:ro
+
+volumes:
+  https-cert:
