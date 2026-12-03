@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/tests/">
+    <Project Path="tests/CommunityComplaints.IntegrationTests/CommunityComplaints.IntegrationTests.csproj" />
     <Project Path="tests/CommunityComplaints.UnitTests/CommunityComplaints.UnitTests.csproj" />
   </Folder>
   <Project Path="CommunityComplaints/CommunityComplaints.csproj" />
