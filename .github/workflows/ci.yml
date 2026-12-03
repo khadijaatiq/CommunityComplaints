@@ -1,0 +1,88 @@
+# Continuous Integration for CommunityComplaints.
+# Runs on every push and pull request: build first, then the unit tests.
+# Later phases add integration tests, UI tests and a report job to this same file.
+name: CI
+
+on:
+  push:
+    branches: ['**']          # every branch, so feature branches get feedback too
+  pull_request:
+    branches: [main]          # every pull request into main
+  workflow_dispatch:          # adds a "Run workflow" button in the Actions tab
+
+# The token GitHub gives this workflow can only read the code. Least privilege.
+permissions:
+  contents: read
+
+# If you push twice quickly, cancel the older run of the same branch.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7
+
+      - name: Install the .NET SDK from global.json
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+          cache: true                                   # cache NuGet packages between runs
+          cache-dependency-path: '**/packages.lock.json'
+
+      - name: Restore packages (exact versions from the lock files)
+        run: dotnet restore --locked-mode
+
+      - name: Build in Release mode (warnings are errors)
+        run: dotnet build --configuration Release --no-restore
+
+  unit-tests:
+    name: Unit tests
+    needs: build                # only runs if the build passed
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7
+
+      - name: Install the .NET SDK from global.json
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: '**/packages.lock.json'
+
+      - name: Restore packages
+        run: dotnet restore --locked-mode
+
+      - name: Run unit tests with coverage
+        run: >
+          dotnet test
+          --project tests/CommunityComplaints.UnitTests
+          --configuration Release
+          --no-restore
+          --results-directory TestResults
+          --report-xunit-trx --report-xunit-trx-filename unit-tests.trx
+          --report-xunit-markdown --report-xunit-markdown-filename unit-tests.md
+          --coverage --coverage-output-format cobertura --coverage-output unit-coverage.cobertura.xml
+
+      - name: Show the test results on the run's summary page
+        if: always()            # also (especially) when tests failed
+        run: |
+          if [ -f TestResults/unit-tests.md ]; then
+            cat TestResults/unit-tests.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Keep the test results and coverage as a downloadable artifact
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: unit-test-results
+          path: TestResults/

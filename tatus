@@ -1,0 +1,5 @@
+[33m01a46e5[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mchore/prepare-for-ci[m[33m)[m docs: explain the CI preparation changes and how to run locally
+[33m482b8bb[m refactor: move business rules out of controllers into services
+[33mad5e49e[m feat(db): seed roles and departments; add SQL Server for Docker
+[33m92b88df[m chore: tidy repository and add shared build settings
+[33mc7f3c5a[m[33m ([m[1;31morigin/main[m[33m, [m[1;31morigin/HEAD[m[33m, [m[1;32mmain[m[33m)[m Fixed email validations and added forgot password
