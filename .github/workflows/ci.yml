@@ -255,6 +255,10 @@ jobs:
       actions: read
       checks: write
     steps:
+      # The reporter needs the code to link each failed test to its source file and line.
+      - name: Check out the code
+        uses: actions/checkout@v7
+
       - name: Download the results of all three test jobs
         uses: actions/download-artifact@v8
         with:
