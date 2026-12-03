@@ -1,6 +1,6 @@
 # Continuous Integration for CommunityComplaints.
-# Runs on every push and pull request: build first, then the unit tests.
-# Later phases add integration tests, UI tests and a report job to this same file.
+# Runs on every push and pull request: build, then unit tests, then integration tests
+# against a real SQL Server. Later phases add UI tests and a report job to this same file.
 name: CI
 
 on:
@@ -85,4 +85,52 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: unit-test-results
+          path: TestResults/
+  integration-tests:
+    name: Integration tests (SQL Server)
+    needs: unit-tests           # no point starting a database if the fast tests already failed
+    runs-on: ubuntu-latest
+    timeout-minutes: 20         # a stuck container must not hold the runner for 6 hours
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7
+
+      - name: Install the .NET SDK from global.json
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: '**/packages.lock.json'
+
+      - name: Restore packages
+        run: dotnet restore --locked-mode
+
+      # Docker is already installed on GitHub's ubuntu-latest runners. Pulling the image in its
+      # own step keeps that time out of the test timings and makes a download problem easy to spot.
+      - name: Pull the SQL Server image used by Testcontainers
+        run: docker pull mcr.microsoft.com/mssql/server:2022-latest
+
+      - name: Run integration tests with coverage
+        run: >
+          dotnet test
+          --project tests/CommunityComplaints.IntegrationTests
+          --configuration Release
+          --no-restore
+          --results-directory TestResults
+          --report-xunit-trx --report-xunit-trx-filename integration-tests.trx
+          --report-xunit-markdown --report-xunit-markdown-filename integration-tests.md
+          --coverage --coverage-output-format cobertura --coverage-output integration-coverage.cobertura.xml
+
+      - name: Show the test results on the run's summary page
+        if: always()
+        run: |
+          if [ -f TestResults/integration-tests.md ]; then
+            cat TestResults/integration-tests.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Keep the test results and coverage as a downloadable artifact
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: integration-test-results
           path: TestResults/
