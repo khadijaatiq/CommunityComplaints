@@ -1,6 +1,7 @@
 # Continuous Integration for CommunityComplaints.
 # Runs on every push and pull request: build, then unit tests, then integration tests
-# against a real SQL Server. Later phases add UI tests and a report job to this same file.
+# against a real SQL Server, then one coverage report for both test suites.
+# Later phases add UI tests to this same file.
 name: CI
 
 on:
@@ -86,6 +87,7 @@ jobs:
         with:
           name: unit-test-results
           path: TestResults/
+
   integration-tests:
     name: Integration tests (SQL Server)
     needs: unit-tests           # no point starting a database if the fast tests already failed
@@ -134,3 +136,42 @@ jobs:
         with:
           name: integration-test-results
           path: TestResults/
+
+  coverage-report:
+    name: Coverage report
+    needs: [unit-tests, integration-tests]
+    if: ${{ !cancelled() }}     # also report coverage when a test job failed, so you can see what ran
+    runs-on: ubuntu-latest
+    steps:
+      # Each test job uploaded its results (including a Cobertura coverage file) as an artifact.
+      - name: Download the unit test results
+        uses: actions/download-artifact@v8
+        with:
+          name: unit-test-results
+          path: coverage/unit
+
+      - name: Download the integration test results
+        uses: actions/download-artifact@v8
+        with:
+          name: integration-test-results
+          path: coverage/integration
+
+      # ReportGenerator merges both coverage files into one report: a browsable HTML site
+      # and a Markdown summary for the run's page.
+      - name: Build the combined coverage report
+                uses: danielpalme/ReportGenerator-GitHub-Action@70c37c4d588cff5bf9cf190830c6f01dfcfb884b  # v5.6.1, pinned to its exact commit
+        with:
+          reports: 'coverage/**/*.cobertura.xml'
+          targetdir: coverage-report
+          reporttypes: 'HtmlInline;MarkdownSummaryGithub'
+          assemblyfilters: '+CommunityComplaints'              # only the app, not the test projects
+          classfilters: '-CommunityComplaints.Migrations.*;-AspNetCoreGeneratedDocument.*'  # generated code
+
+      - name: Show the coverage summary on the run's summary page
+        run: cat coverage-report/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the HTML coverage report as a downloadable artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-report
+          path: coverage-report/
