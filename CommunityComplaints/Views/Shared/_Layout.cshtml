@@ -104,13 +104,13 @@
             CommunityComplaints
         </a>
         <div class="cc-nav-links">
-            @if (userId != null && roleId == 2)
+            @if (userId != null && roleId == RoleIds.Resident)
             {
                 <a asp-controller="Complaints" asp-action="MyComplaints">My Complaints</a>
                 <a asp-controller="Complaints" asp-action="Create">Submit</a>
                 <a asp-controller="Announcements" asp-action="Index">Announcements</a>
             }
-            @if (userId != null && roleId == 1)
+            @if (userId != null && roleId == RoleIds.Staff)
             {
                 <a asp-controller="Complaints" asp-action="Index">All Complaints</a>
                 <a asp-controller="Users" asp-action="Index">Users</a>

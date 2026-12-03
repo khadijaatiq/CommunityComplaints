@@ -1,17 +1,18 @@
-﻿using BCrypt.Net;
-using CommunityComplaints.Models;
-using Microsoft.AspNetCore.Mvc;
+﻿using CommunityComplaints.Services;
 using CommunityComplaints.ViewModels;
+using Microsoft.AspNetCore.Mvc;
 
 namespace CommunityComplaints.Controllers
 {
+    // The controller only deals with HTTP: reading forms, the session, and choosing a view or redirect.
+    // The account rules themselves live in AccountService.
     public class AccountController : Controller
     {
-        private readonly AppDbContext _context;
+        private readonly IAccountService _accounts;
 
-        public AccountController(AppDbContext context)
+        public AccountController(IAccountService accounts)
         {
-            _context = context;
+            _accounts = accounts;
         }
 
         // ================= REGISTER =================
@@ -28,40 +29,19 @@ namespace CommunityComplaints.Controllers
         public async Task<IActionResult> Register(RegisterViewModel model)
         {
             if (!ModelState.IsValid) return View(model);
-            model.Email = model.Email.Trim().ToLower();
-            bool emailExists = _context.Users.Any(u => u.Email.ToLower() == model.Email);
+            model.Email = AccountService.NormalizeEmail(model.Email);
 
-            if (emailExists)
+            switch (await _accounts.RegisterAsync(model))
             {
-                ModelState.AddModelError(
-                    "Email",
-                    "An account with this email already exists.");
+                case RegisterOutcome.EmailAlreadyExists:
+                    ModelState.AddModelError("Email", "An account with this email already exists.");
+                    return View(model);
 
-                return View(model);
+                case RegisterOutcome.RoleNotFound:
+                    ModelState.AddModelError("", "Role not found");
+                    return View(model);
             }
 
-            var role = _context.Roles.FirstOrDefault(r => r.Name == model.Role);
-
-            if (role == null)
-            {
-                ModelState.AddModelError("", "Role not found");
-                return View(model);
-            }
-
-            var user = new User
-            {
-                FullName = model.Name,
-                Email = model.Email,
-                PasswordHash = BCrypt.Net.BCrypt.HashPassword(model.Password),
-                UnitNumber = string.IsNullOrWhiteSpace(model.UnitNumber) ? null : model.UnitNumber.Trim(),
-                Phone = string.IsNullOrWhiteSpace(model.Phone) ? null : model.Phone.Trim(),
-                RoleId = role.RoleId,
-                IsActive = true,
-                CreatedAt = DateTime.Now
-            };
-
-            _context.Users.Add(user);
-            await _context.SaveChangesAsync();
             TempData["Success"] = "Registration successful! Please log in.";
             return RedirectToAction("Login");
         }
@@ -77,23 +57,24 @@ namespace CommunityComplaints.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public IActionResult Login(LoginViewModel model)
+        public async Task<IActionResult> Login(LoginViewModel model)
         {
             if (!ModelState.IsValid) return View(model);
 
-            var user = _context.Users.FirstOrDefault(u => u.Email == model.Email.Trim().ToLower());
+            var result = await _accounts.LoginAsync(model.Email, model.Password);
 
-            if (user == null || !BCrypt.Net.BCrypt.Verify(model.Password, user.PasswordHash))
+            switch (result.Outcome)
             {
-                ModelState.AddModelError("", "Invalid email or password");
-                return View(model);
+                case LoginOutcome.InvalidCredentials:
+                    ModelState.AddModelError("", "Invalid email or password");
+                    return View(model);
+
+                case LoginOutcome.AccountDeactivated:
+                    ModelState.AddModelError("", "Your account has been deactivated. Please contact support.");
+                    return View(model);
             }
 
-            if (!user.IsActive)
-            {
-                ModelState.AddModelError("", "Your account has been deactivated. Please contact support.");
-                return View(model);
-            }
+            var user = result.User!;
             HttpContext.Session.SetInt32("UserId", user.UserId);
             HttpContext.Session.SetString("UserName", user.FullName);
             HttpContext.Session.SetInt32("RoleId", user.RoleId);
@@ -118,10 +99,10 @@ namespace CommunityComplaints.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public IActionResult VerifyEmail(VerifyEmailViewModel model)
+        public async Task<IActionResult> VerifyEmail(VerifyEmailViewModel model)
         {
             if (!ModelState.IsValid) return View(model);
-            var user = _context.Users.FirstOrDefault(u => u.Email == model.Email);
+            var user = await _accounts.FindByEmailAsync(model.Email);
 
             if (user == null)
             {
@@ -129,6 +110,9 @@ namespace CommunityComplaints.Controllers
                 return View(model);
             }
 
+            // KNOWN SECURITY ISSUE (left in on purpose for now): this sends the visitor straight to
+            // ChangePassword with no proof that they own the email address, so anyone can reset
+            // anyone's password. Plan: write a failing integration test first, then fix it.
             return RedirectToAction("ChangePassword", new { email = user.Email });
         }
 
@@ -146,22 +130,17 @@ namespace CommunityComplaints.Controllers
         {
             if (!ModelState.IsValid) return View(model);
 
-            var user = _context.Users.FirstOrDefault(u => u.Email == model.Email);
+            switch (await _accounts.ChangePasswordAsync(model.Email, model.NewPassword))
+            {
+                case ChangePasswordOutcome.UserNotFound:
+                    ModelState.AddModelError("", "User not found");
+                    return View(model);
 
-            if (user == null)
-            {
-                ModelState.AddModelError("", "User not found");
-                return View(model);
-            }
-            if (BCrypt.Net.BCrypt.Verify(model.NewPassword, user.PasswordHash))
-            {
-                ModelState.AddModelError("NewPassword", "New password cannot be the same as your current password");
-                return View(model);
+                case ChangePasswordOutcome.SameAsCurrentPassword:
+                    ModelState.AddModelError("NewPassword", "New password cannot be the same as your current password");
+                    return View(model);
             }
 
-            user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(model.NewPassword);
-
-            await _context.SaveChangesAsync();
             TempData["Success"] = "Password changed successfully. Please log in.";
             return RedirectToAction("Login");
         }

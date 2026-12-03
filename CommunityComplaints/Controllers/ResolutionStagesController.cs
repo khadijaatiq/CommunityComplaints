@@ -18,7 +18,7 @@ namespace CommunityComplaints.Controllers
         {
             int? userId = HttpContext.Session.GetInt32("UserId");
             int? roleId = HttpContext.Session.GetInt32("RoleId");
-            if (roleId != 1 || userId == null) return RedirectToAction("Login", "Account");
+            if (roleId != RoleIds.Staff || userId == null) return RedirectToAction("Login", "Account");
 
             _context.ResolutionStages.Add(new ResolutionStage
             {
@@ -37,7 +37,7 @@ namespace CommunityComplaints.Controllers
         public async Task<IActionResult> Delete(int id, int complaintId)
         {
             int? roleId = HttpContext.Session.GetInt32("RoleId");
-            if (roleId != 1) return RedirectToAction("Login", "Account");
+            if (roleId != RoleIds.Staff) return RedirectToAction("Login", "Account");
 
             var stage = await _context.ResolutionStages.FindAsync(id);
             if (stage != null)
