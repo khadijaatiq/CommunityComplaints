@@ -1,0 +1,16 @@
+# Optional: a SQL Server you can run on any OS (Windows, macOS, Linux) with Docker.
+# The tests and the CI pipeline use the same image, so this is the closest match to CI.
+#
+#   docker compose up -d
+#   then point the app at it (see docs/prepare-for-ci.md, "Running with Docker")
+#   and run: dotnet ef database update --project CommunityComplaints
+#
+# The password below is for local development only. Never use it anywhere real.
+services:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: "Dev_Passw0rd!"
+    ports:
+      - "1433:1433"
