@@ -1,0 +1,15 @@
+# Keep build output, test results, local settings and Git history out of the Docker build.
+# Smaller context = faster builds, and nothing private ends up in an image by accident.
+**/bin/
+**/obj/
+**/TestResults/
+**/*.user
+**/.vs/
+**/.vscode/
+.git/
+.github/
+tests/
+docs/
+ui-screenshots/
+*.md
+.env

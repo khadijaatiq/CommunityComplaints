@@ -1,0 +1,104 @@
+# Continuous Delivery for CommunityComplaints.
+# After CI passes on main, this takes the Docker image CI built, publishes it to GitHub Container
+# Registry (ghcr.io) tagged with the commit SHA, then deploys it to staging and smoke-tests it.
+#
+#   CI passes on main -> publish image to ghcr.io (:<sha> and :latest) -> deploy to staging -> smoke test
+#
+# Staging runs on the GitHub runner with docker compose (the same docker-compose.yml as on your PC):
+# SQL Server + the app over HTTPS, migrations applied on start, then build/smoke-test.sh.
+# Rollback: Actions -> CD -> Run workflow -> enter an earlier commit SHA; that image is deployed again.
+name: CD
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: 'Commit SHA of an image already in ghcr.io to deploy again (rollback)'
+        required: true
+
+# Nothing by default; each job asks only for what it needs.
+permissions: {}
+
+# Never run two deployments to staging at the same time.
+concurrency:
+  group: cd-staging
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish image to ghcr.io
+    # Only for a successful CI run of a push to main (not for pull requests or failed runs).
+    if: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read             # download the image artifact from the CI run
+      packages: write           # push to ghcr.io
+    outputs:
+      image_tag: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - name: Download the image CI built
+        uses: actions/download-artifact@v8
+        with:
+          name: docker-image
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+
+      - name: Load the image
+        run: gunzip -c community-complaints-image.tar.gz | docker load
+
+      - name: Log in to GitHub Container Registry
+        run: echo "${{ github.token }}" | docker login ghcr.io --username "${{ github.actor }}" --password-stdin
+
+      - name: Tag with the commit SHA and latest, then push
+        env:
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"      # registry names must be lower case
+          docker tag "community-complaints:$SHA" "$image:$SHA"
+          docker tag "community-complaints:$SHA" "$image:latest"
+          docker push "$image:$SHA"
+          docker push "$image:latest"
+          echo "Published \`$image:$SHA\`" >> "$GITHUB_STEP_SUMMARY"
+
+  deploy-staging:
+    name: Deploy to staging and smoke test
+    needs: publish
+    # Runs after publish, or on its own for a manual rollback.
+    if: ${{ !cancelled() && (needs.publish.result == 'success' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    environment: staging        # shows each deployment under the repo's Environments
+    permissions:
+      contents: read
+      packages: read            # pull from ghcr.io
+    env:
+      IMAGE_TAG: ${{ needs.publish.outputs.image_tag || inputs.image_tag }}
+    steps:
+      - name: Check out the compose file and smoke test
+        uses: actions/checkout@v7
+
+      - name: Log in to GitHub Container Registry
+        run: echo "${{ github.token }}" | docker login ghcr.io --username "${{ github.actor }}" --password-stdin
+
+      - name: Start staging (SQL Server + the published image; migrations run on start)
+        run: |
+          export APP_IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}:$IMAGE_TAG"
+          echo "Deploying $APP_IMAGE"
+          docker compose up --detach --no-build
+
+      - name: Smoke test
+        run: build/smoke-test.sh https://localhost:8443
+
+      - name: Show the app's log if anything failed
+        if: failure()
+        run: docker compose logs app
+
+      - name: Record what was deployed
+        run: echo "Staging now runs \`ghcr.io/${GITHUB_REPOSITORY,,}:$IMAGE_TAG\` and passed the smoke test." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Stop staging
+        if: always()
+        run: docker compose down --volumes

@@ -2,6 +2,7 @@
 # Runs on every push and pull request:
 #   build -> unit tests -> integration tests (real SQL Server)  -> coverage report (fails below the minimum)
 #                       -> UI tests (Selenium + headless Chrome) -> test report (failed tests shown on the PR)
+#         -> Docker image (built once here; cd.yml publishes and deploys this exact image)
 name: CI
 
 on:
@@ -44,6 +45,29 @@ jobs:
 
       - name: Build in Release mode (warnings are errors)
         run: dotnet build --configuration Release --no-restore
+
+  docker-image:
+    name: Docker image
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7
+
+      - name: Build the app image
+        run: docker build --tag community-complaints:${{ github.sha }} --file CommunityComplaints/Dockerfile .
+
+      # Build once, deploy many: CD (cd.yml) takes this exact image from the artifact instead of
+      # building it again, so what gets deployed is byte for byte what CI built.
+      - name: Save the image to a file
+        run: docker save community-complaints:${{ github.sha }} | gzip > community-complaints-image.tar.gz
+
+      - name: Keep the image as a downloadable artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: docker-image
+          path: community-complaints-image.tar.gz
+          retention-days: 7
 
   unit-tests:
     name: Unit tests
