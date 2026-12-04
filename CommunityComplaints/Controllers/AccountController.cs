@@ -40,6 +40,10 @@ namespace CommunityComplaints.Controllers
                 case RegisterOutcome.RoleNotFound:
                     ModelState.AddModelError("", "Role not found");
                     return View(model);
+
+                case RegisterOutcome.RoleNotAllowed:
+                    ModelState.AddModelError("Role", "Only residents can sign up here.");
+                    return View(model);
             }
 
             TempData["Success"] = "Registration successful! Please log in.";
