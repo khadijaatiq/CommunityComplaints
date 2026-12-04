@@ -37,6 +37,11 @@ done
 [ "$(curl -sk -o /dev/null -w '%{http_code}' "$BASE_URL/Account/Login")" = "200" ] || fail "login page did not return 200"
 echo "   OK: login page returns 200"
 
+echo "   Checking the health endpoint..."
+health="$(curl -sk "$BASE_URL/health")"
+[ "$health" = "Healthy" ] || fail "/health answered '$health', expected 'Healthy' (is the database reachable?)"
+echo "   OK: /health reports Healthy (app and database are up)"
+
 echo "2. Registering a new resident ($EMAIL)..."
 result="$(post /Account/Register \
   --data-urlencode "Name=Smoke Test" --data-urlencode "Email=$EMAIL" \
