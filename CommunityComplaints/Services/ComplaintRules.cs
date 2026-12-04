@@ -11,7 +11,7 @@ public static class ComplaintRules
     public const string Resolved = "Resolved";
     public const string Cancelled = "Cancelled";
 
-    public const int TitleMinLength = 15;
+    public const int TitleMinLength = 5;
     public const int DescriptionMinLength = 20;
     public const int DescriptionMaxLength = 1000;
     public const int CommentMaxLength = 1000;
