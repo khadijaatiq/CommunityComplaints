@@ -69,6 +69,15 @@ public sealed class AccountServiceTests : IDisposable
         (await _ctx.Db.Users.CountAsync(Ct)).ShouldBe(0);
     }
 
+    [Fact]
+    public async Task Register_as_staff_is_refused_because_only_residents_can_sign_up()
+    {
+        var outcome = await _service.RegisterAsync(Registration("intruder@example.com", role: "Staff"));
+
+        outcome.ShouldNotBe(RegisterOutcome.Succeeded);
+        (await _ctx.Db.Users.CountAsync(Ct)).ShouldBe(0, "staff accounts are created by staff, never by the public form");
+    }
+
     // ---------- Login ----------
 
     [Fact]
