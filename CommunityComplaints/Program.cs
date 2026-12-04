@@ -33,6 +33,15 @@ builder.Services.AddSession(options =>
 
 var app = builder.Build();
 
+// In Docker (local docker compose and the staging deploy) the database starts empty, so the app
+// applies any pending EF Core migrations itself when Database__MigrateOnStartup=true.
+// Off by default: local runs and the tests manage the database themselves.
+if (app.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
+{
+    using var scope = app.Services.CreateScope();
+    scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.Migrate();
+}
+
 // pipeline
 if (!app.Environment.IsDevelopment())
 {
