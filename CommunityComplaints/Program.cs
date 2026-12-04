@@ -1,3 +1,4 @@
+using CommunityComplaints.Health;
 using CommunityComplaints.Models;
 using CommunityComplaints.Services;
 using Microsoft.EntityFrameworkCore;
@@ -19,6 +20,11 @@ builder.Services.AddDbContext<AppDbContext>(options =>
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<IComplaintService, ComplaintService>();
 builder.Services.AddScoped<IAccountService, AccountService>();
+
+// Health endpoint for deployments and monitoring: GET /health answers "Healthy" (200) when the app
+// is running and can reach its database, and "Unhealthy" (503) when it cannot.
+builder.Services.AddHealthChecks()
+    .AddCheck<DatabaseHealthCheck>("database");
 
 // ✅ ADD SESSION
 // FIX 6: Configure session with timeout and security options.
@@ -60,6 +66,8 @@ app.UseSession();
 app.UseAuthorization();
 
 // ✅ SET DEFAULT ROUTE TO ACCOUNT REGISTER
+app.MapHealthChecks("/health");
+
 app.MapControllerRoute(
     name: "default",
     pattern: "{controller=Account}/{action=Register}/{id?}");

@@ -8,6 +8,7 @@ public enum RegisterOutcome
     Succeeded,
     EmailAlreadyExists,
     RoleNotFound,
+    RoleNotAllowed,
 }
 
 public enum LoginOutcome
