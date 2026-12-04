@@ -38,7 +38,7 @@ public sealed class KnownBugTests(CommunityComplaintsAppFactory factory) : Integ
         response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
     }
 
-    [Fact(Explicit = true, DisplayName = "Bug 3: the public registration form must not create Staff accounts")]
+    [Fact(DisplayName = "Bug 3: the public registration form must not create Staff accounts")]
     public async Task Registering_as_staff_is_refused()
     {
         var browser = Factory.CreateBrowser();
