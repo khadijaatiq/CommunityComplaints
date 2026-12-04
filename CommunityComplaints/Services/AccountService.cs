@@ -24,6 +24,10 @@ public sealed class AccountService(AppDbContext context, TimeProvider time) : IA
         if (role == null)
             return RegisterOutcome.RoleNotFound;
 
+        // Public sign-up creates residents only; staff accounts are created by staff.
+        if (role.RoleId != RoleIds.Resident)
+            return RegisterOutcome.RoleNotAllowed;
+
         context.Users.Add(new User
         {
             FullName = model.Name,
