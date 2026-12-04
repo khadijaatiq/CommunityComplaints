@@ -1437,16 +1437,16 @@
       "communitycomplaints": {
         "type": "Project",
         "dependencies": {
-          "BCrypt.Net-Next": "[4.1.0, )",
+          "BCrypt.Net-Next": "[4.2.0, )",
           "Microsoft.EntityFrameworkCore.SqlServer": "[10.0.7, )",
           "Microsoft.VisualStudio.Web.CodeGeneration.Design": "[10.0.2, )"
         }
       },
       "BCrypt.Net-Next": {
         "type": "CentralTransitive",
-        "requested": "[4.1.0, )",
-        "resolved": "4.1.0",
-        "contentHash": "5YT3DKllmtkyW68PjURu/V1TOe4MKiByKwsRNVcfYE1S5KuFTeozdmKzyNzolKiQF391OXCaQtINvYT3j1ERzQ=="
+        "requested": "[4.2.0, )",
+        "resolved": "4.2.0",
+        "contentHash": "gwLD2KfCuwQesP17aVh4h6lpiMPEVt5Lbpndo0ej903hNUUTtyxt3ARdDjmuydBRTAUICc7OVKVbaOvc6SQYXA=="
       },
       "Microsoft.EntityFrameworkCore.Design": {
         "type": "CentralTransitive",
