@@ -214,7 +214,10 @@ jobs:
   coverage-report:
     name: Coverage report
     needs: [unit-tests, integration-tests, ui-tests]
-    if: ${{ !cancelled() }}     # also report coverage when a test job failed, so you can see what ran
+    # Only when all three test jobs passed. If one failed, the others were skipped and uploaded nothing,
+    # so this job would fail with a confusing "artifact not found" and hide the real cause.
+    # (The failed test job itself keeps the PR blocked, and Test report still lists the failed test.)
+    if: ${{ !cancelled() && needs.unit-tests.result == 'success' && needs.integration-tests.result == 'success' && needs.ui-tests.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       # Each test job uploaded its results (including a Cobertura coverage file) as an artifact.
